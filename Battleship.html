@@ -1,0 +1,623 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Battleship — Single Player (with SFX)</title>
+<style>
+  :root{
+    --bg:#0f1724;
+    --panel:#0b1220;
+    --accent:#0ea5a4;
+    --muted:#94a3b8;
+    --glass: rgba(255,255,255,0.03);
+    --cell-size:42px;
+  }
+  *{box-sizing:border-box;font-family:Inter,Segoe UI,system-ui,Arial;}
+  body{margin:0;min-height:100vh;background:
+    linear-gradient(180deg,#071020 0%, #071b28 60%);color:#e6eef6;padding:20px;display:flex;gap:18px;align-items:flex-start;justify-content:center;}
+  .app{display:flex;gap:18px;width:1100px;max-width:98%;}
+  .panel{background:var(--panel);padding:14px;border-radius:12px;box-shadow:0 8px 30px rgba(2,6,23,0.6);flex:0 0 320px;}
+  .stage{background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent); padding:16px;border-radius:12px;flex:1}
+  h1{font-size:18px;margin:0 0 10px;color:var(--accent);}
+  p.small{color:var(--muted);font-size:13px;margin:6px 0 12px;}
+  .ship-palette{display:flex;flex-direction:column;gap:10px;}
+  .ship-tile{background:var(--glass);padding:8px;border-radius:8px;display:flex;align-items:center;gap:8px;cursor:grab;user-select:none;border:1px solid rgba(255,255,255,0.03);}
+  .ship-visual{display:inline-grid;grid-auto-flow:column;gap:4px;padding:6px;}
+  .ship-seg{width:18px;height:18px;border-radius:3px;background:linear-gradient(180deg,#2b6b6b,#145655);box-shadow:inset 0 -2px 0 rgba(0,0,0,0.25);}
+  .controls{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap;}
+  button{background:linear-gradient(180deg,#0ea5a4,#02867f);color:#042027;border:0;padding:8px 12px;border-radius:8px;cursor:pointer;font-weight:600;}
+  button.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--muted);font-weight:500;}
+  .boards{display:flex;gap:22px;align-items:flex-start;flex-wrap:wrap;}
+  .board-wrap{display:flex;flex-direction:column;gap:10px;align-items:center;}
+  .board-title{font-weight:700;color:var(--muted);font-size:14px;}
+  .grid{display:inline-grid;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:8px;border-radius:10px;border:1px solid rgba(255,255,255,0.03);}
+  .grid.player{box-shadow:0 8px 20px rgba(2,6,23,0.6);}
+  .grid.enemy{box-shadow:0 8px 20px rgba(2,6,23,0.5);}
+  .cell{width:var(--cell-size);height:var(--cell-size);border-radius:6px;background:linear-gradient(180deg,#0f3040,#07212a);display:flex;align-items:center;justify-content:center;margin:3px;position:relative;touch-action:none;user-select:none;}
+  .cell:hover{outline:2px solid rgba(255,255,255,0.03);transform:translateY(-1px);}
+  .grid-inner{display:grid;grid-template-columns:repeat(10, auto);grid-auto-rows: auto;gap:6px;}
+  .cell.coord{ font-size:10px;color:rgba(255,255,255,0.12);position:absolute;left:4px;top:4px; }
+  .placed .ship-seg{width:calc(var(--cell-size) - 10px);height:calc(var(--cell-size) - 10px);border-radius:5px;background:linear-gradient(180deg,#2b6b6b,#0d4b4b);box-shadow:0 2px 6px rgba(0,0,0,0.5);}
+  .cell.preview{outline:2px dashed rgba(255,255,255,0.12);transform:none;}
+  .cell.occupied{outline:0;}
+  /* -- REPLACED: gunakan gambar fire.png untuk efek hit -- */
+  .cell.hit::after{
+    content:"";
+    position:absolute;
+    inset:4px;
+    border-radius:6px;
+    background-image: url('fire.png');
+    background-size:contain;
+    background-repeat:no-repeat;
+    background-position:center;
+    box-shadow:0 0 18px rgba(255,120,40,0.45), inset 0 -6px 18px rgba(255,80,30,0.12);
+    pointer-events:none;
+  }
+
+.cell.miss::after{content: ""; position: absolute; inset: 4px; border-radius: 6px; background-image: url('splash.png'); background-size: contain; background-repeat: no-repeat; background-position: center; pointer-events: none; box-shadow: 0 0 10px rgba(80,150,200,0.12), inset 0 -4px 10px rgba(0,0,0,0.08);  opacity: 0.98;}
+  .status{margin-top:12px;color:var(--muted);font-size:13px;}
+  .hud{display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;}
+  .chip{background:rgba(255,255,255,0.03);padding:8px;border-radius:8px;font-weight:700;}
+  .ghost-ship{position:fixed;pointer-events:none;z-index:9999;transform-origin:top left;opacity:0.95;}
+  .sfx-row{display:flex;gap:8px;align-items:center;margin-top:12px;flex-direction:column;}
+  .sfx-row label{font-size:13px;color:var(--muted);}
+  .sfx-row input{width:100%;}
+  footer.note{margin-top:12px;color:var(--muted);font-size:12px;}
+  @media (max-width:900px){ .app{flex-direction:column;align-items:stretch} .panel{width:100%} .stage{width:100%} }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="panel">
+    <h1>Battleship — Single Player (with SFX)</h1>
+    <p class="small">Atur posisi kapal (drag / click / rotate). Upload dua file MP3 untuk efek suara hit/miss, lalu klik <strong>Start Game</strong>.</p>
+
+    <div class="ship-palette" id="shipPalette"></div>
+
+    <div class="controls">
+      <button id="rotateBtn">Rotate (R)</button>
+      <button id="randomizeBtn" class="ghost">Randomize</button>
+      <button id="resetBtn" class="ghost">Reset</button>
+      <button id="startBtn">Start Game</button>
+    </div>
+
+    <div class="sfx-row">
+      <label>Upload Hit Sound (MP3)</label>
+      <input id="hitSoundInput" type="file" accept="audio/*">
+      <label>Upload Miss Sound (MP3)</label>
+      <input id="missSoundInput" type="file" accept="audio/*">
+      <small style="color:var(--muted)">Atau set manual lewat JS: ubah audioHit.src / audioMiss.src</small>
+    </div>
+
+    <div class="status">
+      <div class="hud">
+        <div class="chip">Hits: <span id="hits">0</span></div>
+        <div class="chip">Misses: <span id="misses">0</span></div>
+        <div class="chip">Ships Remaining: <span id="remain">5</span></div>
+      </div>
+    </div>
+    <footer class="note">Pastikan file <strong>fire.png</strong> berada di folder yang sama dengan file HTML.</footer>
+  </aside>
+
+  <section class="stage">
+    <div class="boards">
+      <div class="board-wrap">
+        <div class="board-title">Your Board (diatur, akan disembunyikan saat start)</div>
+        <div class="grid player" id="playerBoard" style="--size:10">
+          <div class="grid-inner" id="playerGrid"></div>
+        </div>
+      </div>
+
+      <div class="board-wrap">
+        <div class="board-title">Target Board — Klik untuk menyerang</div>
+        <div class="grid enemy" id="enemyBoard" style="--size:10">
+          <div class="grid-inner" id="enemyGrid"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* === CONFIG & STATE ==== */
+const SHIPS_META = [
+  { id: 'carrier', name:'Carrier', len:5 },
+  { id: 'battleship', name:'Battleship', len:4 },
+  { id: 'cruiser', name:'Cruiser', len:3 },
+  { id: 'submarine', name:'Submarine', len:3 },
+  { id: 'patrol', name:'Patrol', len:2 }
+];
+const GRID_SIZE = 10;
+
+let playerBoardEl = document.getElementById('playerGrid');
+let enemyBoardEl  = document.getElementById('enemyGrid');
+let shipPaletteEl = document.getElementById('shipPalette');
+let rotateBtn = document.getElementById('rotateBtn');
+let randomizeBtn = document.getElementById('randomizeBtn');
+let resetBtn = document.getElementById('resetBtn');
+let startBtn = document.getElementById('startBtn');
+let hitsEl = document.getElementById('hits');
+let missesEl = document.getElementById('misses');
+let remainEl = document.getElementById('remain');
+
+let hitSoundInput = document.getElementById('hitSoundInput');
+let missSoundInput = document.getElementById('missSoundInput');
+
+let gameState = {
+  phase: 'placing', // placing, playing, finished
+  orientation: 'horizontal',
+  dragging: null,
+  playerModel: null,
+  enemyModel: null,
+  playerShips: {},
+  enemyShips: {},
+  hits: 0,
+  misses: 0
+};
+
+/* === AUDIO VARIABLES (sesuai permintaan) ===
+   Dua variable untuk menyimpan file audio:
+   - audioHit: dipakai saat tembakan kena
+   - audioMiss: dipakai saat tembakan meleset
+*/
+let audioHit = new Audio();   // untuk efek 'hit' (kamu akan memberi file mp3)
+let audioMiss = new Audio();  // untuk efek 'miss' (kamu akan memberi file mp3)
+
+function playSound(audioObj){
+  try{
+    if(!audioObj || !audioObj.src) return;
+    audioObj.currentTime = 0;
+    const p = audioObj.play();
+    if(p && p.catch) p.catch(()=>{/* ignore */});
+  }catch(e){ /* ignore */ }
+}
+
+hitSoundInput.addEventListener('change', (ev)=>{
+  const f = ev.target.files && ev.target.files[0];
+  if(!f) return;
+  if(!f.type.startsWith('audio')) return alert('Pilih file audio (mp3/wav).');
+  if(audioHit._objURL) URL.revokeObjectURL(audioHit._objURL);
+  audioHit._objURL = URL.createObjectURL(f);
+  audioHit.src = audioHit._objURL;
+  audioHit.volume = 0.9;
+});
+
+missSoundInput.addEventListener('change', (ev)=>{
+  const f = ev.target.files && ev.target.files[0];
+  if(!f) return;
+  if(!f.type.startsWith('audio')) return alert('Pilih file audio (mp3/wav).');
+  if(audioMiss._objURL) URL.revokeObjectURL(audioMiss._objURL);
+  audioMiss._objURL = URL.createObjectURL(f);
+  audioMiss.src = audioMiss._objURL;
+  audioMiss.volume = 0.9;
+});
+
+/* === Board rendering & placement logic (sama seperti sebelumnya) === */
+function buildEmptyBoard(){
+  return Array.from({length:GRID_SIZE},()=>Array.from({length:GRID_SIZE},()=>null));
+}
+
+function createGridDOM(containerEl, idPrefix){
+  containerEl.innerHTML = '';
+  for(let r=0;r<GRID_SIZE;r++){
+    for(let c=0;c<GRID_SIZE;c++){
+      const cell = document.createElement('div');
+      cell.className='cell';
+      cell.dataset.x = c;
+      cell.dataset.y = r;
+      cell.dataset.board = idPrefix;
+      const coord = document.createElement('div');
+      coord.className='coord';
+      coord.textContent = String.fromCharCode(65 + r) + (c+1);
+      cell.appendChild(coord);
+      containerEl.appendChild(cell);
+    }
+  }
+}
+createGridDOM(playerBoardEl,'player');
+createGridDOM(enemyBoardEl,'enemy');
+
+function resetModels(){
+  gameState.playerModel = buildEmptyBoard();
+  gameState.enemyModel = buildEmptyBoard();
+  gameState.playerShips = {};
+  gameState.enemyShips = {};
+  gameState.phase = 'placing';
+  gameState.hits = 0;
+  gameState.misses = 0;
+  hitsEl.textContent = 0;
+  missesEl.textContent = 0;
+  remainEl.textContent = SHIPS_META.length;
+  startBtn.disabled = false;
+  rotateBtn.disabled = false;
+  randomizeBtn.disabled = false;
+}
+resetModels();
+
+function renderShipPalette(){
+  shipPaletteEl.innerHTML = '';
+  SHIPS_META.forEach(meta=>{
+    const tile = document.createElement('div');
+    tile.className='ship-tile';
+    tile.draggable = false;
+    tile.dataset.shipId = meta.id;
+    tile.dataset.len = meta.len;
+
+    const visual = document.createElement('div');
+    visual.className='ship-visual';
+    visual.style.gridAutoFlow = 'column';
+    visual.style.transform = (gameState.orientation === 'vertical') ? 'rotate(90deg)' : 'none';
+    for(let i=0;i<meta.len;i++){
+      const seg = document.createElement('div');
+      seg.className='ship-seg';
+      visual.appendChild(seg);
+    }
+
+    const label = document.createElement('div');
+    label.innerHTML = `<strong>${meta.name}</strong><div style="font-size:12px;color:var(--muted)">${meta.len} cells</div>`;
+
+    tile.appendChild(visual);
+    tile.appendChild(label);
+    shipPaletteEl.appendChild(tile);
+
+    tile.addEventListener('pointerdown', onShipPointerDown);
+  });
+}
+renderShipPalette();
+
+function withinBounds(x,y){ return x>=0 && y>=0 && x<GRID_SIZE && y<GRID_SIZE; }
+
+function canPlace(model, x, y, len, orientation, ignoreShipId=null){
+  const dx = orientation === 'horizontal' ? 1 : 0;
+  const dy = orientation === 'vertical' ? 1 : 0;
+  for(let i=0;i<len;i++){
+    const nx = x + dx*i;
+    const ny = y + dy*i;
+    if(!withinBounds(nx,ny)) return false;
+    const cell = model[ny][nx];
+    if(cell && cell !== ignoreShipId) return false;
+  }
+  return true;
+}
+
+function placeShip(model, shipsObj, shipId, x, y, len, orientation){
+  if(!canPlace(model,x,y,len,orientation)) return false;
+  const dx = orientation === 'horizontal' ? 1 : 0;
+  const dy = orientation === 'vertical' ? 1 : 0;
+  const coords = [];
+  for(let i=0;i<len;i++){
+    const nx = x + dx*i;
+    const ny = y + dy*i;
+    model[ny][nx] = shipId;
+    coords.push({x:nx,y:ny});
+  }
+  shipsObj[shipId] = { coords: coords.slice(), hits: 0, len };
+  return true;
+}
+
+function removeShip(model, shipsObj, shipId){
+  const s = shipsObj[shipId];
+  if(!s) return;
+  s.coords.forEach(p=> model[p.y][p.x] = null );
+  delete shipsObj[shipId];
+}
+
+function renderPlacedShipsOnBoard(boardEl, model, shipsObj, topIsPlayer){
+  boardEl.querySelectorAll('.cell').forEach(c=>{
+    c.classList.remove('occupied','placed','preview');
+    const existing = c.querySelector('.placed-seg');
+    if(existing) existing.remove();
+  });
+
+  if(gameState.phase === 'placing'){
+    Object.keys(shipsObj).forEach(shipId=>{
+      shipsObj[shipId].coords.forEach((p, idx)=>{
+        const selector = `.cell[data-x="${p.x}"][data-y="${p.y}"]`;
+        const cell = boardEl.querySelector(selector);
+        if(!cell) return;
+        cell.classList.add('occupied');
+        const seg = document.createElement('div');
+        seg.className = 'placed-seg ship-seg';
+        seg.style.width = '100%';
+        seg.style.height = '100%';
+        seg.dataset.shipId = shipId;
+        seg.dataset.segIndex = idx;
+        cell.appendChild(seg);
+      });
+    });
+  } else {
+    boardEl.querySelectorAll('.cell').forEach(c=>c.classList.remove('occupied'));
+  }
+}
+
+function clearPreview(boardEl){
+  boardEl.querySelectorAll('.cell.preview').forEach(c=>c.classList.remove('preview'));
+}
+
+function showPreview(boardEl, x, y, len, orientation){
+  clearPreview(boardEl);
+  const dx = orientation === 'horizontal' ? 1 : 0;
+  const dy = orientation === 'vertical' ? 1 : 0;
+  for(let i=0;i<len;i++){
+    const nx = x + dx*i;
+    const ny = y + dy*i;
+    const cell = boardEl.querySelector(`.cell[data-x="${nx}"][data-y="${ny}"]`);
+    if(cell) cell.classList.add('preview');
+  }
+}
+
+/* Drag & Click for placement */
+function onShipPointerDown(ev){
+  if(gameState.phase !== 'placing') return;
+  ev.preventDefault();
+  const tile = ev.currentTarget;
+  const shipId = tile.dataset.shipId;
+  const len = parseInt(tile.dataset.len,10);
+  const ghost = tile.cloneNode(true);
+  ghost.classList.add('ghost-ship');
+  ghost.style.width = (len * 22) + 'px';
+  ghost.style.height = 'auto';
+  document.body.appendChild(ghost);
+  gameState.dragging = {
+    el: ghost,
+    shipId,
+    len,
+    fromPalette: true,
+    startX: ev.clientX,
+    startY: ev.clientY,
+    offsetX: 0,
+    offsetY: 0,
+    orientation: gameState.orientation
+  };
+  moveGhost(ev.clientX, ev.clientY);
+  window.addEventListener('pointermove', onPointerMove);
+  window.addEventListener('pointerup', onPointerUp);
+}
+
+function moveGhost(cx, cy){
+  if(!gameState.dragging) return;
+  const g = gameState.dragging.el;
+  g.style.left = (cx + 8) + 'px';
+  g.style.top = (cy + 8) + 'px';
+  g.style.transform = (gameState.dragging.orientation === 'vertical') ? 'rotate(90deg)' : 'none';
+}
+
+function onPointerMove(ev){
+  ev.preventDefault();
+  if(!gameState.dragging) return;
+  moveGhost(ev.clientX, ev.clientY);
+  const elem = document.elementFromPoint(ev.clientX, ev.clientY);
+  if(!elem) return;
+  const cell = elem.closest('.cell[data-board="player"]');
+  clearPreview(playerBoardEl);
+  if(cell){
+    const x = parseInt(cell.dataset.x,10);
+    const y = parseInt(cell.dataset.y,10);
+    showPreview(playerBoardEl, x, y, gameState.dragging.len, gameState.dragging.orientation);
+  }
+}
+
+function onPointerUp(ev){
+  window.removeEventListener('pointermove', onPointerMove);
+  window.removeEventListener('pointerup', onPointerUp);
+  if(!gameState.dragging) return;
+  const elem = document.elementFromPoint(ev.clientX, ev.clientY);
+  const cell = elem ? elem.closest('.cell[data-board="player"]') : null;
+  if(cell){
+    const x = parseInt(cell.dataset.x,10);
+    const y = parseInt(cell.dataset.y,10);
+    if(gameState.playerShips[gameState.dragging.shipId]){
+      removeShip(gameState.playerModel, gameState.playerShips, gameState.dragging.shipId);
+    }
+    const placed = placeShip(gameState.playerModel, gameState.playerShips, gameState.dragging.shipId, x, y, gameState.dragging.len, gameState.dragging.orientation);
+    if(!placed){
+      const alt = (gameState.dragging.orientation === 'horizontal') ? 'vertical' : 'horizontal';
+      if(canPlace(gameState.playerModel,x,y,gameState.dragging.len,alt)){
+        placeShip(gameState.playerModel, gameState.playerShips, gameState.dragging.shipId, x, y, gameState.dragging.len, alt);
+      }
+    }
+  }
+  document.body.querySelectorAll('.ghost-ship').forEach(n=>n.remove());
+  gameState.dragging = null;
+  clearPreview(playerBoardEl);
+  renderPlacedShipsOnBoard(playerBoardEl, gameState.playerModel, gameState.playerShips, true);
+}
+
+let selectedShipForClick = null;
+shipPaletteEl.addEventListener('click', (ev)=>{
+  const tile = ev.target.closest('.ship-tile');
+  if(!tile) return;
+  selectedShipForClick = { shipId: tile.dataset.shipId, len: parseInt(tile.dataset.len,10) };
+});
+
+playerBoardEl.parentElement.addEventListener('click', (ev)=>{
+  if(gameState.phase !== 'placing') return;
+  const cell = ev.target.closest('.cell[data-board="player"]');
+  if(!cell) return;
+  const x = parseInt(cell.dataset.x,10);
+  const y = parseInt(cell.dataset.y,10);
+  if(selectedShipForClick){
+    if(gameState.playerShips[selectedShipForClick.shipId]) removeShip(gameState.playerModel, gameState.playerShips, selectedShipForClick.shipId);
+    if(!placeShip(gameState.playerModel, gameState.playerShips, selectedShipForClick.shipId, x, y, selectedShipForClick.len, gameState.orientation)){
+      alert('Cannot place there (out of bounds or colliding). Rotate (R) or pilih tempat lain.');
+    }
+    renderPlacedShipsOnBoard(playerBoardEl, gameState.playerModel, gameState.playerShips, true);
+    selectedShipForClick = null;
+  } else {
+    const seg = ev.target.closest('.placed-seg');
+    if(seg){
+      const sid = seg.dataset.shipId;
+      const meta = SHIPS_META.find(s=>s.id===sid);
+      removeShip(gameState.playerModel, gameState.playerShips, sid);
+      renderPlacedShipsOnBoard(playerBoardEl, gameState.playerModel, gameState.playerShips, true);
+      selectedShipForClick = {shipId:sid, len: meta.len};
+    }
+  }
+});
+
+randomizeBtn.addEventListener('click', ()=>{
+  resetModels();
+  function randomizePlacement(model, shipsObj){
+    for(const meta of SHIPS_META){
+      let placed=false, attempts=0;
+      while(!placed && attempts<500){
+        const orientation = Math.random()<0.5 ? 'horizontal':'vertical';
+        const x = Math.floor(Math.random()*GRID_SIZE);
+        const y = Math.floor(Math.random()*GRID_SIZE);
+        if(canPlace(model,x,y,meta.len,orientation)){
+          placeShip(model, shipsObj, meta.id, x, y, meta.len, orientation);
+          placed = true;
+        }
+        attempts++;
+      }
+    }
+  }
+  randomizePlacement(gameState.playerModel, gameState.playerShips);
+  renderPlacedShipsOnBoard(playerBoardEl, gameState.playerModel, gameState.playerShips, true);
+  remainEl.textContent = Object.keys(gameState.playerShips).length === SHIPS_META.length ? 0 : SHIPS_META.length;
+});
+
+resetBtn.addEventListener('click', ()=>{
+  createGridDOM(playerBoardEl,'player');
+  createGridDOM(enemyBoardEl,'enemy');
+  resetModels();
+  renderShipPalette();
+});
+
+rotateBtn.addEventListener('click', ()=>{
+  gameState.orientation = gameState.orientation === 'horizontal' ? 'vertical':'horizontal';
+  renderShipPalette();
+});
+
+window.addEventListener('keydown', (ev)=>{
+  if(ev.key.toLowerCase() === 'r'){ rotateBtn.click(); }
+});
+
+/* === Single-player start: copy player's model to enemyModel and hide player's ships === */
+function deepCopyModel(model){
+  return model.map(row => row.slice());
+}
+function deepCopyShips(ships){
+  const out = {};
+  Object.keys(ships).forEach(k=>{
+    out[k] = { coords: ships[k].coords.map(p=>({x:p.x,y:p.y})), hits: 0, len: ships[k].len };
+  });
+  return out;
+}
+
+function renderEnemyView(){
+  enemyBoardEl.querySelectorAll('.cell').forEach(c=>{
+    c.classList.remove('hit','miss','occupied');
+    c.innerHTML = '';
+    const coord = document.createElement('div');
+    coord.className='coord';
+    coord.textContent = String.fromCharCode(65 + parseInt(c.dataset.y,10)) + (parseInt(c.dataset.x,10)+1);
+    c.appendChild(coord);
+  });
+}
+
+function startGame(){
+  if(Object.keys(gameState.playerShips).length !== SHIPS_META.length){
+    if(!confirm('Beberapa kapal belum ditempatkan. Lanjutkan dan isi posisi yang belum dengan random?')) return;
+    function randomizePlacement(model, shipsObj){
+      for(const meta of SHIPS_META){
+        if(shipsObj[meta.id]) continue;
+        let placed=false, attempts=0;
+        while(!placed && attempts<500){
+          const orientation = Math.random()<0.5 ? 'horizontal':'vertical';
+          const x = Math.floor(Math.random()*GRID_SIZE);
+          const y = Math.floor(Math.random()*GRID_SIZE);
+          if(canPlace(model,x,y,meta.len,orientation)){
+            placeShip(model, shipsObj, meta.id, x, y, meta.len, orientation);
+            placed = true;
+          }
+          attempts++;
+        }
+      }
+    }
+    randomizePlacement(gameState.playerModel, gameState.playerShips);
+    renderPlacedShipsOnBoard(playerBoardEl, gameState.playerModel, gameState.playerShips, true);
+  }
+
+  // copy player's configured ships into enemy model (so player will shoot them)
+  gameState.enemyModel = deepCopyModel(gameState.playerModel);
+  gameState.enemyShips = deepCopyShips(gameState.playerShips);
+
+  // hide player's ships from player board
+  gameState.phase = 'playing';
+  renderPlacedShipsOnBoard(playerBoardEl, gameState.playerModel, gameState.playerShips, true); // will clear visuals when playing
+
+  // prepare enemy (target) board DOM
+  createGridDOM(enemyBoardEl,'enemy');
+  renderEnemyView();
+
+  // disable placement controls
+  startBtn.disabled = true;
+  rotateBtn.disabled = true;
+  randomizeBtn.disabled = true;
+
+  // attach click listener to target board
+  enemyBoardEl.parentElement.addEventListener('click', onPlayerFire);
+}
+
+function onPlayerFire(ev){
+  if(gameState.phase !== 'playing') return;
+  const cell = ev.target.closest('.cell[data-board="enemy"]');
+  if(!cell) return;
+  const x = parseInt(cell.dataset.x,10);
+  const y = parseInt(cell.dataset.y,10);
+
+  const alreadyHit = cell.classList.contains('hit');
+  const alreadyMiss = cell.classList.contains('miss');
+
+  const shipId = gameState.enemyModel[y][x];
+
+  if(shipId){
+    // If this cell was already hit before, just replay hit sound (no double counting)
+    if(alreadyHit){
+      playSound(audioHit);
+      return;
+    }
+
+    // New hit
+    cell.classList.add('hit');
+    gameState.enemyShips[shipId].hits++;
+    gameState.hits++;
+    hitsEl.textContent = gameState.hits;
+
+    // play hit sound
+    playSound(audioHit);
+
+    if(gameState.enemyShips[shipId].hits >= gameState.enemyShips[shipId].len){
+      alert(`You sunk ${shipId.toUpperCase()}!`);
+      remainEl.textContent = Math.max(0, parseInt(remainEl.textContent,10)-1);
+    }
+    if(checkAllSunk(gameState.enemyShips)){
+      gameState.phase='finished';
+      alert('CONGRATS — you destroyed all your ships!');
+      return;
+    }
+  } else {
+    // Miss: if previously missed, don't increment count again — but always play sound
+    if(!alreadyMiss){
+      cell.classList.add('miss');
+      gameState.misses++;
+      missesEl.textContent = gameState.misses;
+    }
+    // always play miss sound even on repeated clicks
+    playSound(audioMiss);
+  }
+}
+
+function checkAllSunk(shipsObj){
+  return Object.values(shipsObj).every(s=>s.hits >= s.len);
+}
+
+startBtn.addEventListener('click', startGame);
+
+/* initial render */
+renderPlacedShipsOnBoard(playerBoardEl, gameState.playerModel, gameState.playerShips, true);
+</script>
+</body>
+</html>
